@@ -20,6 +20,7 @@ from review_agent.pipeline.extract import Упоминание, извлечь_�
 from review_agent.pipeline.grounding import Отказ, проверить_опору
 from review_agent.pipeline.issues import Проблема, выделить_проблемы
 from review_agent.pipeline.prioritize import Приоритетная, расставить
+from review_agent.pipeline.strengths import найти_сильные_стороны, рекомендации_по_сильным_сторонам
 from review_agent.pipeline.taxonomy import Справочник, построить_справочник
 from review_agent.preprocess.cleaner import предобработать
 from review_agent.report.build import Отчёт, Характеристика, собрать
@@ -41,6 +42,7 @@ class ИтогАнализа:
     report: Отчёт
     stats: dict = field(default_factory=dict)       # по шагам и по вызовам модели
     errors: list[tuple[str, str]] = field(default_factory=list)
+    strengths: РезультатРекомендаций | None = None  # советы для карточки по сильным сторонам (шаг 8)
 
 
 def характеристики(статистика: list[СтатАспекта], товар: str) -> list[Характеристика]:
@@ -55,11 +57,16 @@ def доли_негатива(статистика: list[СтатАспекта]
 
 
 def словари_для_отчёта(итог: РезультатРекомендаций, приоритеты: list[Приоритетная],
-                       отказы: list[Отказ], доли: dict[str, float]) -> tuple[dict, dict]:
+                       отказы: list[Отказ], доли: dict[str, float],
+                       сильные: РезультатРекомендаций | None = None) -> tuple[dict, dict]:
     """recommendations.json и prioritized.json в том виде, как их пишут скрипты шагов 8–11."""
     рекомендации = {"stats": итог.stats, "accepted": [asdict(п) for п in итог.accepted],
                     "rejected": [asdict(п) for п in итог.rejected],
                     "problems_without_recommendation": итог.problems_without_recommendation}
+    if сильные is not None:
+        рекомендации["strengths"] = {"stats": сильные.stats, "accepted": [asdict(п) for п in сильные.accepted],
+                                     "rejected": [asdict(п) for п in сильные.rejected],
+                                     "without_recommendation": сильные.problems_without_recommendation}
     без_доли = sorted({п.recommendation.attribute for п in приоритеты if not п.negative_share_known})
     приоритетные = {"stats": {"recommendations": len(итог.accepted), "grounded": len(приоритеты),
                               "ungrounded": len(отказы), "critic": итог.stats.get("critic"),
@@ -72,8 +79,12 @@ def словари_для_отчёта(итог: РезультатРекоме�
 def запустить_анализ(шлюз: LLMGateway, эмбеддер: Embedder, отзывы: list[Отзыв], *, товар: str,
                      категория: str, справочник: Справочник | None = None, с_критиком: bool = True,
                      порог_кластеризации: float = 0.35, мин_размер_проблемы: int = 3,
+                     сильных_сторон: int = 3,
                      шаг: Callable[[str], None] | None = None) -> ИтогАнализа:
-    """Все шаги подряд. шаг(текст) сообщает интерфейсу, что сейчас выполняется."""
+    """Все шаги подряд. шаг(текст) сообщает интерфейсу, что сейчас выполняется.
+
+    сильных_сторон — сколько сильных сторон взять для советов по карточке (0 — не брать).
+    """
     сообщить = шаг or (lambda текст: None)
 
     сообщить("Предобработка отзывов")
@@ -104,13 +115,23 @@ def запустить_анализ(шлюз: LLMGateway, эмбеддер: Embe
                                              всего_отзывов=len(свои), доли_негатива=доли,
                                              с_критиком=с_критиком)
 
+    сильные = None
+    if сильных_сторон:
+        стороны = найти_сильные_стороны(статистика, извлечение.mentions, лимит=сильных_сторон,
+                                        исключить={п.attribute for п in проблемы.problems})
+        if стороны:
+            сообщить("Советы для карточки по сильным сторонам (модель)")
+        сильные = рекомендации_по_сильным_сторонам(
+            шлюз, стороны, категория=категория, всего_отзывов=len(свои),
+            принятые=[п.recommendation.action for п in рекомендации.accepted], с_критиком=с_критиком)
+
     сообщить("Проверка опоры на отзывы и приоритеты")
     прошли, отказы = проверить_опору([п.recommendation for п in рекомендации.accepted],
                                      проблемы.problems, предобработка.reviews)
     приоритеты = расставить(прошли, проблемы.problems, доли_негатива=доли)
 
     сообщить("Отчёт")
-    словарь_рек, словарь_приор = словари_для_отчёта(рекомендации, приоритеты, отказы, доли)
+    словарь_рек, словарь_приор = словари_для_отчёта(рекомендации, приоритеты, отказы, доли, сильные)
     отчёт = собрать(товар=товар, отзывов=len(свои), подозрительных=len(предобработка.suspicious_ids),
                     характеристики=характеристики(статистика, товар),
                     проблемы=[asdict(п) for п in проблемы.problems],
@@ -122,8 +143,9 @@ def запустить_анализ(шлюз: LLMGateway, эмбеддер: Embe
         problems=проблемы.problems, recommendations=рекомендации, prioritized=приоритеты,
         ungrounded=отказы, report=отчёт,
         stats={"extract": извлечение.stats, "issues": проблемы.stats,
-               "recommend": рекомендации.stats, "llm": шлюз.stats()},
-        errors=шлюз.ошибки())
+               "recommend": рекомендации.stats, "strengths": сильные.stats if сильные else {},
+               "llm": шлюз.stats()},
+        errors=шлюз.ошибки(), strengths=сильные)
 
 
 def сохранить(итог: ИтогАнализа, папка: str | Path) -> Path:
@@ -137,7 +159,8 @@ def сохранить(итог: ИтогАнализа, папка: str | Path)
     (папка / "issues.json").write_text(
         json.dumps([asdict(п) for п in итог.problems], ensure_ascii=False, indent=1), encoding="utf-8")
     рекомендации, приоритеты = словари_для_отчёта(
-        итог.recommendations, итог.prioritized, итог.ungrounded, доли_негатива(итог.aggregate, итог.product))
+        итог.recommendations, итог.prioritized, итог.ungrounded, доли_негатива(итог.aggregate, итог.product),
+        итог.strengths)
     for имя, данные in (("recommendations.json", рекомендации), ("prioritized.json", приоритеты)):
         (папка / имя).write_text(json.dumps(данные, ensure_ascii=False, indent=1), encoding="utf-8")
     (папка / "report.md").write_text(в_markdown(итог.report), encoding="utf-8")

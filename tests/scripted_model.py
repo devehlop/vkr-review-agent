@@ -47,6 +47,15 @@ class ScriptedLLMClient:
             self.шаги.append("issue_title")
             тема = re.search(r"Тема претензий: (.+?)\.\n", п).group(1)
             return {"title": f"Жалобы: {тема.lower()}"}
+        if "Покупатели хвалят" in п and "Предложи продавцу" in п:   # не критик сильных сторон
+            self.шаги.append("strength")
+            первая = re.search(r"^1\. (.+)$", п, re.M).group(1)
+            тема = re.search(r"Характеристика: (.+)$", п, re.M).group(1)
+            return {"recommendations": [{
+                "action": f"Написать в заголовке и описании про {тема.lower()}: «{первая[:25]}»",
+                "type": "карточка товара", "rationale": "Это хвалят в отзывах",
+                "expected_effect": "Покупатель сразу видит достоинство", "effort": 1,
+                "quotes": [{"n": 1, "text": первая[:25]}]}]}
         if "Предложи продавцу" in п:
             self.шаги.append("recommend")
             первая = re.search(r"^1\. (.+)$", п, re.M).group(1)
