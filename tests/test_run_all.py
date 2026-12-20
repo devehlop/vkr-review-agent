@@ -23,11 +23,11 @@ def отзывы() -> list[Отзыв]:
     return свои + чужие
 
 
-def прогон(**параметры):
+def прогон(сильных_сторон: int = 3, **параметры):
     модель = ScriptedLLMClient(**параметры)
     шаги = []
     итог = запустить_анализ(LLMGateway(модель), FakeEmbedder(), отзывы(), товар="Куртка",
-                            категория="верхняя одежда", шаг=шаги.append)
+                            категория="верхняя одежда", сильных_сторон=сильных_сторон, шаг=шаги.append)
     return итог, модель, шаги
 
 
@@ -42,6 +42,17 @@ def test_полный_прогон():
     assert отчёт.reviews == 19 and [с.attribute for с in отчёт.strengths] == ["Материал"]
     assert отчёт.recommendations[0].problem == "Жалобы: фурнитура"
     assert итог.stats["llm"]["calls"] == len(модель.шаги)
+    # совет для карточки по сильной стороне прошёл критика и попал в отчёт
+    assert модель.шаги.count("strength") == 1 and len(итог.strengths.accepted) == 1
+    assert отчёт.strengths[0].card_tip.startswith("Написать в заголовке") and отчёт.strengths[0].quotes
+    assert "Советы для карточки по сильным сторонам (модель)" in шаги
+
+
+def test_прогон_без_сильных_сторон():
+    итог, модель, _ = прогон(сильных_сторон=0)
+    assert "strength" not in модель.шаги and итог.strengths is None
+    # сама сильная сторона в отчёте остаётся (её видно по агрегату), только без совета
+    assert [с.attribute for с in итог.report.strengths] == ["Материал"] and итог.report.strengths[0].card_tip == ""
 
 
 def test_прогон_с_отклоняющим_критиком():
@@ -58,6 +69,8 @@ def test_сохранение_и_повторное_открытие(tmp_path):
     assert {"taxonomy.json", "mentions.json", "aggregate.csv", "issues.json", "recommendations.json",
             "prioritized.json", "report.md", "report.docx"} <= имена
     assert "Жалобы: фурнитура" in "\n".join(п.text for п in Document(папка / "report.docx").paragraphs)
+    сохранённые = json.loads((папка / "recommendations.json").read_text(encoding="utf-8"))
+    assert сохранённые["strengths"]["accepted"][0]["recommendation"]["kind"] == "strength"
 
     # повторное открытие без модели: шаги 10–11 пересчитываются из сохранённых файлов
     повторно = открыть_сохранённое(
@@ -67,6 +80,7 @@ def test_сохранение_и_повторное_открытие(tmp_path):
         рекомендации=json.loads((папка / "recommendations.json").read_text(encoding="utf-8")))
     assert [р.action for р in повторно.recommendations] == [р.action for р in итог.report.recommendations]
     assert [п.title for п in повторно.problems] == [п.title for п in итог.report.problems]
+    assert [с.card_tip for с in повторно.strengths] == [с.card_tip for с in итог.report.strengths]
 
 
 def test_открытие_без_рекомендаций(tmp_path):
