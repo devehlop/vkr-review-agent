@@ -5,6 +5,7 @@ import json
 import pytest
 from openpyxl import load_workbook
 
+from review_agent import app_criteria as ui
 from review_agent.llm.base import FakeLLMClient
 from review_agent.llm.embeddings import FakeEmbedder
 from review_agent.llm.gateway import LLMGateway, LLMGatewayError
@@ -146,6 +147,28 @@ def test_анализ_по_таблице_критериев(tmp_path):
     assert [п.attribute for п in итог.problems] == ["Фурнитура", "Размер и посадка"]
 
 
+def test_правки_строк_и_происхождение():
+    эталон = составить()
+    строки = ui.в_строки(эталон)
+    assert ui.из_строк(строки, эталон) == эталон.criteria
+    строки[0][ui.НАЗВАНИЕ] = "Другое название"
+    строки.append({ui.НАЗВАНИЕ: "Капюшон", ui.ПЛЮСЫ: "глубокий; съёмный", ui.ГРУППА: None})
+    строки.append({ui.НАЗВАНИЕ: None, ui.ОПИСАНИЕ: float("nan")})
+    новые = ui.из_строк(строки, эталон)
+    assert len(новые) == 7 and новые[0].origin == крит.ОТ_ПРОДАВЦА
+    assert новые[-1].pluses == ["глубокий", "съёмный"] and новые[-1].group == крит.СПЕЦИФИЧНЫЙ
+
+
+def test_выгрузка_без_формул():
+    опасные = ["=HYPERLINK(\"x\")", "+1", "-1+1", "@SUM(A1)", "  =1"]
+    т = крит.ТаблицаКритериев("куртка", [крит.Критерий(о, о, [о], [о]) for о in опасные])
+    лист = load_workbook(io.BytesIO(ui.в_xlsx(т))).active
+    assert all(я.data_type == "s" for строка in лист.iter_rows() for я in строка if я.value)
+    assert лист["A2"].value == опасные[0]
+    csv_текст = ui.в_csv(т).decode("utf-8-sig")
+    import csv
+    for строка in list(csv.reader(io.StringIO(csv_текст), delimiter=";"))[1:]:
+        assert not any(я.lstrip().startswith(("=", "+", "-", "@")) for я in строка)
 
 
 def test_скрипт(tmp_path, capsys, monkeypatch):

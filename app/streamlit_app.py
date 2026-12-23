@@ -20,6 +20,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from review_agent import app_criteria as критерии  # noqa: E402
 from review_agent import app_support as поддержка  # noqa: E402
 from review_agent.ingest.loader import ЗагрузкаОшибка, загрузить  # noqa: E402
 from review_agent.llm.gateway import LLMGateway, LLMGatewayError  # noqa: E402
@@ -201,7 +202,7 @@ def новый_анализ() -> None:
         st.subheader("Настройки анализа")
         категория = st.text_input("Категория товара", value="женская одежда")
         справочники = sorted((поддержка.КОРЕНЬ / "data").glob("taxonomy*.json"))
-        вариант = st.selectbox("Справочник характеристик", ["Составит модель", *[п.name for п in справочники]],
+        вариант = st.selectbox("Справочник характеристик", ["Составит модель", критерии.ВАРИАНТ, *[п.name for п in справочники]],
                                help="Готовый справочник экономит запрос к модели и делает прогоны сравнимыми.")
         с_критиком = st.checkbox("Проверять рекомендации критиком", value=True)
         эмбеддер = st.radio("Эмбеддинги для группировки жалоб", ["local", "gigachat"],
@@ -212,13 +213,19 @@ def новый_анализ() -> None:
         st.info("Для нового анализа задайте ключ GigaChat в терминале перед запуском интерфейса: "
                 "`read -s \"GIGACHAT_CREDENTIALS?Ключ: \"; export GIGACHAT_CREDENTIALS` и "
                 "`export GIGACHAT_CA_BUNDLE=путь/к/сертификату`. Без ключа можно открыть сохранённые результаты.")
+    по_критериям = вариант == критерии.ВАРИАНТ
     if выбор is None:
+        if по_критериям:           # сохранённую таблицу можно смотреть и править без отзывов
+            критерии.раздел_критериев(None, категория)
         return
     путь, товар = выбор
     отзывы = прочитать_отзывы(путь, товар)
-    if not отзывы or not st.button("Запустить анализ", type="primary"):
+    справочник = критерии.раздел_критериев(отзывы, категория) if по_критериям else None
+    if not отзывы or not st.button("Запустить анализ", type="primary",
+                                   disabled=по_критериям and справочник is None):
         return
-    справочник = None if вариант == "Составит модель" else Справочник.загрузить(поддержка.КОРЕНЬ / "data" / вариант)
+    if not по_критериям and вариант != "Составит модель":
+        справочник = Справочник.загрузить(поддержка.КОРЕНЬ / "data" / вариант)
     try:
         клиент = поддержка.создать_клиента()
         кэш = поддержка.КОРЕНЬ / ".cache"
