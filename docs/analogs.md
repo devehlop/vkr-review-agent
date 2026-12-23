@@ -1,6 +1,6 @@
 # Обзор аналогов
 
-> **Статус:** черновик, подготовленный с помощью ИИ 27.10.2026, дополнен и перепроверен по источникам 12.11.2026 (итоги проверки в разделе 8). Часть сайтов из рабочей среды не открывалась, такие сведения помечены «по пересказу». Правки занесены в `docs/ai_log.md`.
+> **Статус:** черновик, подготовленный с помощью ИИ 27.10.2026, дополнен и перепроверен по источникам 12.11.2026 (итоги проверки в разделе 8). 23.12.2026 описание статьи Bhandari et al. сверено с её второй версией. Часть сайтов из рабочей среды не открывалась, такие сведения помечены «по пересказу». Правки занесены в `docs/ai_log.md`.
 
 ## 1. Что ищем и как сравниваем
 
@@ -71,7 +71,7 @@ SellerFox (Wildberries, Ozon, Яндекс Маркет, AliExpress): треке
 ### 4.2. От отзывов к действиям
 - **Boughanmi K., Jedidi K., Jedidi N. (2025).** From Reviews to Actionable Insights: An LLM-Based Approach for Attribute and Feature Extraction. Разделение **атрибутов** (воспринимаемая ценность, например «обслуживание») и **признаков** (конкретные элементы, например «время ожидания»). Анализ по предложениям точнее, чем по отзыву целиком. Трёхбалльная шкала тональности надёжнее пятибалльной. Высокое согласие LLM с людьми-разметчиками. [arXiv:2510.16551]
   → Для ВКР: двухуровневая схема «атрибут → признак» и методика проверки качества на эталонной выборке.
-- **Bhandari K. S. et al. (2026).** A Multi-Agent System for Generating Actionable Business Advice. Мультиагентная система: кластеризация отзывов → выделение проблем → генерация рекомендаций → оценка и доработка рекомендаций → ранжирование. Многоагентная схема снижает зависимость от выбранной модели и уменьшает повторы. Слабое место: новизна советов (склонность к шаблонным решениям). Ограничения: английский язык, сервисный бизнес (Yelp), оценка с помощью LLM-судьи. [arXiv:2601.12024]
+- **Bhandari K. S. et al. (2026).** Beyond Sentiment: A Multi-Agent Pipeline for Actionable Business Advice from Reviews. Мультиагентная система: кластеризация отзывов → выделение проблем → генерация рекомендаций → оценка и доработка рекомендаций → ранжирование. Ещё один агент выбирает конфигурацию по предпочтению пользователя между качеством и расходом токенов. Многоагентная схема слабее зависит от выбранной модели, чем одиночный запрос, и даёт меньше повторов. Качество оценивали языковая модель-судья и два эксперта вслепую (30 проблем). Эксперты оценили систему выше одиночного запроса, но значимой разницы между вариантами с шагом оценки и без него не нашли; согласие экспертов между собой низкое. Ограничения: английский язык, сервисный бизнес (Yelp), только отзывы с одной звездой, по одной компании в каждой из трёх отраслей, повышенный расход токенов. [arXiv:2601.12024v2]
   → Для ВКР: **ближайший научный аналог** архитектуры. Наш вклад: русский язык, товары на маркетплейсах, сравнение с конкурентами.
 
 ## 5. Данные
@@ -150,7 +150,7 @@ SellerFox (Wildberries, Ozon, Яндекс Маркет, AliExpress): треке
 
 ## Источники
 
-Оформление по ГОСТ Р 7.0.100-2018. Дата обращения ко всем электронным ресурсам: 12.11.2026.
+Оформление по ГОСТ Р 7.0.100-2018. Дата обращения к электронным ресурсам: 12.11.2026, к источнику 18: 23.12.2026.
 
 1. В личном кабинете продавца Ozon Seller появился обзор отзывов на товары // ppc.world. – 2025. – 9 июня. – URL: https://ppc.world/news/neyroseti-ozon-nauchilis-analizirovat-otzyvy-pokupateley-i-sobirat-kratkie-vyvody-o-tovarah/ (дата обращения: 12.11.2026).
 2. Селлерам на Ozon покажут главные выводы из отзывов клиентов // Точка. – URL: https://allo.tochka.com/news/resume-otzyvy-ozon (дата обращения: 12.11.2026).
@@ -169,7 +169,7 @@ SellerFox (Wildberries, Ozon, Яндекс Маркет, AliExpress): треке
 15. A Survey on Aspect-Based Sentiment Analysis: Tasks, Methods, and Challenges / W. Zhang, X. Li, Y. Deng [et al.]. – 2022. – URL: https://arxiv.org/abs/2203.01054 (дата обращения: 12.11.2026).
 16. A Comprehensive Evaluation of Large Language Models on Aspect-Based Sentiment Analysis / C. Zhou [et al.]. – 2024. – URL: https://arxiv.org/abs/2412.02279 (дата обращения: 12.11.2026).
 17. Boughanmi, K. From Reviews to Actionable Insights: An LLM-Based Approach for Attribute and Feature Extraction / K. Boughanmi, K. Jedidi, N. Jedidi. – 2025. – URL: https://arxiv.org/abs/2510.16551 (дата обращения: 12.11.2026).
-18. A Multi-Agent System for Generating Actionable Business Advice / K. S. Bhandari [et al.]. – 2026. – URL: https://arxiv.org/abs/2601.12024 (дата обращения: 12.11.2026).
+18. Beyond Sentiment: A Multi-Agent Pipeline for Actionable Business Advice from Reviews / K. S. Bhandari, T. Jain, A. Agrawal [et al.]. – 2026. – Версия 2 от 3 мая. – URL: https://arxiv.org/abs/2601.12024v2 (дата обращения: 23.12.2026).
 19. Smetanin, S. Sentiment Analysis of Product Reviews in Russian using Convolutional Neural Networks / S. Smetanin, M. Komarov // 2019 IEEE 21st Conference on Business Informatics (CBI). – 2019. – P. 482–486. – DOI 10.1109/CBI.2019.00062.
 20. RuReviews: датасет отзывов на товары // GitHub. – URL: https://github.com/sismetanin/rureviews (дата обращения: 12.11.2026).
 21. Geo Reviews Dataset 2023 // GitHub: Яндекс. – URL: https://github.com/yandex/geo-reviews-dataset-2023 (дата обращения: 12.11.2026).
