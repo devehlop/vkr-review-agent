@@ -90,3 +90,27 @@ def test_открытие_без_рекомендаций(tmp_path):
                                 проблемы=json.loads((папка / "issues.json").read_text(encoding="utf-8")),
                                 агрегат=прочитать_агрегат(папка / "aggregate.csv", "Куртка"))
     assert отчёт.recommendations == [] and len(отчёт.problems) == 2
+
+
+def test_контакты_не_попадают_в_модель_и_файлы(tmp_path):
+    секреты = ["89000000000", "buyer@example.com", "t.me/some_buyer"]
+    с_контактами = отзывы()
+    for о in с_контактами:
+        о.text += " Пишите: " + ", ".join(секреты)
+
+    class Записывающая(ScriptedLLMClient):
+        запросы = []
+
+        def chat(self, messages, **параметры):
+            self.запросы.extend(м.content for м in messages)
+            return super().chat(messages, **параметры)
+
+    база = tmp_path / "llm.sqlite"
+    итог = запустить_анализ(LLMGateway(Записывающая(), db_path=str(база)), FakeEmbedder(), с_контактами,
+                            товар="Куртка", категория="верхняя одежда")
+    папка = сохранить(итог, tmp_path / "run")
+    assert Записывающая.запросы and итог.problems and итог.preprocess["contacts_hidden"] > 0
+    документ = "\n".join(а.text for а in Document(папка / "report.docx").paragraphs)
+    файлы = [ф.read_bytes().decode("utf-8", "ignore") for ф in [база, *папка.iterdir()] if ф.suffix != ".docx"]
+    for секрет in секреты:
+        assert not any(секрет in т for т in [*Записывающая.запросы, *файлы, документ])
