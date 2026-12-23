@@ -1,0 +1,101 @@
+@startuml 06_class
+!include style.iuml
+hide empty members
+skinparam classAttributeIconSize 0
+class Отзыв {
+  id: str
+  product: str
+  is_own: bool
+  text, pros, cons: str
+  rating: float?
+  date: date?
+}
+class Предложение {
+  review_id: str
+  idx: int
+  text: str
+  source: str
+}
+class Справочник {
+  category: str
+  prompt_version: str
+  сохранить(путь)
+  загрузить(путь)
+}
+class Атрибут {
+  name: str
+  features: list[str]
+}
+class Упоминание {
+  review_id: str
+  sentence_idx: int
+  attribute: str
+  sentiment: str
+  text: str
+}
+class СтатАспекта {
+  attribute: str
+  mentions, reviews: int
+  coverage: float
+  positive, negative, neutral: int
+  negative_share: float
+}
+class Проблема {
+  attribute: str
+  title: str
+  mentions, reviews: int
+  coverage: float
+  quotes: list[str]
+  review_ids: list[str]
+}
+class Рекомендация {
+  problem, attribute: str
+  action: str
+  type: str
+  rationale: str
+  expected_effect: str
+  effort: int
+  quotes: list[str]
+  kind: str
+}
+class Проверенная {
+  accepted: bool
+  reason: str
+}
+class Вердикт {
+  iteration: int
+  scores: dict[str, int]
+  comment: str
+  passed: bool
+}
+class Приоритетная {
+  coverage: float
+  negative_share: float
+  behind_competitors: bool
+  priority: float
+}
+class Отказ {
+  problem, action: str
+  reason: str
+}
+class Отчёт {
+  product: str
+  reviews, suspicious: int
+  warnings: list[str]
+}
+Отзыв "1" *-- "0..*" Предложение
+Справочник "1" *-- "1..*" Атрибут
+Предложение "1" <-- "0..*" Упоминание
+Атрибут "1" <-- "0..*" Упоминание
+Атрибут "1" <-- "0..*" СтатАспекта
+СтатАспекта ..> Упоминание : считается по
+Проблема "0..1" o-- "3..*" Упоминание : негативные
+Проблема "1" <-- "0..*" Рекомендация
+Проверенная "1" *-- "1" Рекомендация
+Проверенная "1" *-- "0..3" Вердикт
+Приоритетная "0..1" o-- "1" Рекомендация
+Отказ ..> Рекомендация : не прошла\nпроверку опоры
+Отчёт ..> Приоритетная
+Отчёт ..> Проблема
+Отчёт ..> СтатАспекта
+@enduml
