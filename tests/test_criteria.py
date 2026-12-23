@@ -11,6 +11,7 @@ from review_agent.llm.gateway import LLMGateway, LLMGatewayError
 from review_agent.pipeline import criteria as крит
 from review_agent.pipeline.run_all import запустить_анализ
 from review_agent.pipeline.taxonomy import Справочник
+from scripts import run_criteria
 from tests.scripted_model import ScriptedLLMClient
 from tests.test_run_all import отзывы
 
@@ -143,3 +144,19 @@ def test_анализ_по_таблице_критериев(tmp_path):
                             категория="верхняя одежда", справочник=справочник)
     assert "taxonomy" not in модель.шаги
     assert [п.attribute for п in итог.problems] == ["Фурнитура", "Размер и посадка"]
+
+
+
+
+def test_скрипт(tmp_path, capsys, monkeypatch):
+    файл = tmp_path / "r.csv"
+    файл.write_text("id,Отзыв\n1,Молния заедает с первого дня\n", encoding="utf-8")
+    общие = [str(файл), "--product", "Куртка", "--kind", "куртка", "--dir", str(tmp_path / "c"),
+             "--db", str(tmp_path / "db.sqlite")]
+    assert run_criteria.main([*общие, "--taxonomy-out", str(tmp_path / "t.json")],
+                             клиент=ScriptedLLMClient()) == 0
+    assert len(Справочник.загрузить(tmp_path / "t.json").attributes) == 6
+    monkeypatch.delenv("GIGACHAT_CREDENTIALS", raising=False)
+    assert run_criteria.main(общие) == 0                      # готовая таблица: ключ не нужен
+    assert run_criteria.main([*общие, "--rebuild"]) == 1      # а для новой нужен
+    assert "GIGACHAT_CREDENTIALS" in capsys.readouterr().err
