@@ -12,6 +12,7 @@ import html
 import io
 import re
 import tempfile
+from dataclasses import fields, is_dataclass, replace
 from pathlib import Path
 from xml.sax.saxutils import escape as экранировать_разметку
 
@@ -31,6 +32,21 @@ from review_agent.report.render import (НЕТ_ПРОБЛЕМ, НЕТ_РЕКОМ
 }
 
 
+# Управляющие символы и одиночные суррогаты: из-за них DOCX, PDF или XLSX не сохраняются
+_НЕДОПУСТИМЫЕ = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def _очистить(значение):
+    """Копия отчёта, где недопустимые символы во всех строках заменены пробелом."""
+    if isinstance(значение, str):
+        return _НЕДОПУСТИМЫЕ.sub(" ", значение)
+    if isinstance(значение, (list, tuple)):
+        return type(значение)(_очистить(x) for x in значение)
+    if is_dataclass(значение):
+        return replace(значение, **{п.name: _очистить(getattr(значение, п.name)) for п in fields(значение)})
+    return значение
+
+
 def сохранить_в_формате(о: Отчёт, путь: str | Path) -> Path:
     """Сохраняет отчёт в формате по расширению пути (ключи ФОРМАТЫ)."""
     путь = Path(путь)
@@ -38,6 +54,7 @@ def сохранить_в_формате(о: Отчёт, путь: str | Path) -
     if вид not in ФОРМАТЫ:
         raise ValueError(f"Неизвестный формат отчёта: {путь.suffix or путь.name}")
     путь.parent.mkdir(parents=True, exist_ok=True)
+    о = _очистить(о)
     if вид in ("md", "html"):
         путь.write_text((в_markdown if вид == "md" else в_html)(о), encoding="utf-8")
         return путь
@@ -135,9 +152,11 @@ def в_pdf(о: Отчёт, путь: str | Path) -> Path:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import cm
+    from reportlab.pdfbase.pdfmetrics import getFont
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 
     _зарегистрировать_шрифты()
+    есть_в_шрифте = getFont("DejaVu").face.charToGlyph.keys() & getFont("DejaVu-Bold").face.charToGlyph.keys()
 
     def стиль(имя: str, **параметры) -> ParagraphStyle:
         return ParagraphStyle(имя, **{"fontName": "DejaVu", "fontSize": 10, "leading": 14,
@@ -163,8 +182,12 @@ def в_pdf(о: Отчёт, путь: str | Path) -> Path:
         return Paragraph(разметка, стили[вид], **параметры)
 
     def т(текст: str) -> str:
-        """Текст без разметки reportlab: <, >, & не должны читаться как теги."""
-        return экранировать_разметку(_НЕДОПУСТИМЫЕ.sub(" ", str(текст))).replace("\n", "<br/>")
+        """Текст без разметки reportlab: <, >, & не должны читаться как теги.
+
+        Символы, которых нет в обоих начертаниях (многие эмодзи), убираются: иначе вместо них пустые квадраты.
+        """
+        текст = "".join(с for с in _НЕДОПУСТИМЫЕ.sub(" ", str(текст)) if с == "\n" or ord(с) in есть_в_шрифте)
+        return экранировать_разметку(текст).replace("\n", "<br/>")
 
     поток = []
     for вид, *данные in блоки(о):
@@ -196,7 +219,6 @@ def в_pdf(о: Отчёт, путь: str | Path) -> Path:
 
 
 # ---------- XLSX ----------
-_НЕДОПУСТИМЫЕ = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")   # их не принимают ни XLSX, ни PDF
 _КАК_ФОРМУЛА = ("=", "+", "-", "@")
 _МАКС_В_ЯЧЕЙКЕ = 32767                                       # предел Excel
 ПРОЦЕНТЫ, ПРИОРИТЕТ, ОЦЕНКА = "0%", "0.0000", "0.00"

@@ -150,3 +150,31 @@ def test_все_форматы(tmp_path):
         assert сохранить_в_формате(отчёт(), tmp_path / "а" / f"r.{вид}").is_file()
     with pytest.raises(ValueError, match="Неизвестный формат"):
         сохранить_в_формате(отчёт(), tmp_path / "r.rtf")
+
+
+def test_недопустимые_символы_и_эмодзи(tmp_path):
+    плохой = отчёт(товар="Ку\x0bртка \ud83d \ufffe 🧥👍🏻")
+    for вид in ФОРМАТЫ:
+        assert содержимое(плохой, вид)
+    assert "Ку ртка" in содержимое(плохой, "md").decode() and "🧥" in содержимое(плохой, "html").decode()
+    pytest.importorskip("pypdf")
+    import pypdf
+    читатель = pypdf.PdfReader(сохранить_в_формате(плохой, tmp_path / "r.pdf"))
+    # в шрифте нет этих эмодзи: в заголовке после них ничего не остаётся
+    assert читатель.pages[0].extract_text().splitlines()[0].strip() == "Отчёт по отзывам: Ку ртка"
+
+
+def test_сбой_одного_формата_не_мешает_остальным(tmp_path, monkeypatch):
+    from review_agent.pipeline import run_all
+    from tests.test_suspicious import прогон
+
+    def сломан(о, путь):
+        if путь.suffix == ".pdf":
+            raise ImportError("нет reportlab")
+        return сохранить_в_формате(о, путь)
+
+    monkeypatch.setattr(run_all, "сохранить_в_формате", сломан)
+    итог, _, _ = прогон()
+    папка = run_all.сохранить(итог, tmp_path)
+    assert not (папка / "report.pdf").exists() and (папка / "report.md").exists()
+    assert итог.errors[-1] == ("export", "pdf: ImportError: нет reportlab")
