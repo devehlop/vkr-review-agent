@@ -1,0 +1,29 @@
+@startuml 01_use_case
+!include style.iuml
+left to right direction
+actor "Продавец" as S
+rectangle "Агент анализа отзывов" {
+  usecase "Запустить новый анализ" as U1
+  usecase "Открыть сохранённые\nрезультаты" as U5
+  usecase "Просмотреть отчёт\nи цитаты из отзывов" as U6
+  usecase "Скачать отчёт\n(DOCX, Markdown)" as U7
+  usecase "Просмотреть журнал\n(отказы, расход модели)" as U8
+  usecase "Задать вопрос по отзывам\n<<запланировано>>" as P2
+  usecase "Загрузить отзывы\n(CSV, XLSX)" as U2
+  usecase "Использовать готовый\nсправочник характеристик" as U3
+  usecase "Сравнить с конкурентом\n<<запланировано>>" as P1
+}
+actor "Языковая модель\n(GigaChat)" as M
+S -- U5
+S -- U1
+S -- U6
+S -- U7
+S -- U8
+S -- P2
+U5 ..> U2 : <<include>>
+U1 ..> U2 : <<include>>
+U1 <.. U3 : <<extend>>
+U1 <.. P1 : <<extend>>
+U1 -- M
+P2 -- M
+@enduml

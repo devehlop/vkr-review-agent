@@ -1,0 +1,41 @@
+@startuml 05_component
+!include style.iuml
+skinparam componentStyle uml2
+actor "Продавец" as S
+package "Компьютер пользователя" {
+  [Веб-интерфейс\napp/streamlit_app.py] as UI
+  package "review_agent" {
+    [Конвейер\npipeline/] as P
+    [Загрузка\ningest/] as I
+    [Предобработка\npreprocess/] as R
+    [Отчёт\nreport/] as O
+    [Промпты\nprompts/] as T
+    [LLM-шлюз\nllm/gateway.py] as G
+    interface "LLMClient" as LC
+    interface "Embedder" as EM
+    [Клиент GigaChat\nllm/gigachat.py] as C
+    [Локальные эмбеддинги\nmultilingual-e5-small] as E
+    [Агент вопросов\n<<запланировано>>] as Q #line.dashed
+  }
+  database "Кэш и журнал\nSQLite" as DB
+  folder "Результаты runs/\nJSON, CSV, DOCX, MD" as F
+}
+cloud "GigaChat API" as M
+S --> UI
+UI --> I
+UI --> P
+UI --> O
+UI ..> Q
+P --> R
+P --> G
+P --> T
+P --> O
+P --> F
+P ..> EM
+G ..> LC
+G --> DB
+C -up- LC
+E -up- EM
+C --> M : HTTPS, JSON
+Q ..> G
+@enduml

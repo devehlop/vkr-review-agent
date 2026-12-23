@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -20,13 +20,14 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from review_agent import app_criteria as критерии  # noqa: E402
 from review_agent import app_support as поддержка  # noqa: E402
 from review_agent.ingest.loader import ЗагрузкаОшибка, загрузить  # noqa: E402
 from review_agent.llm.gateway import LLMGateway, LLMGatewayError  # noqa: E402
 from review_agent.pipeline.run_all import ИтогАнализа, запустить_анализ, открыть_сохранённое, сохранить  # noqa: E402
 from review_agent.pipeline.taxonomy import Справочник  # noqa: E402
 from review_agent.report.build import СЛОЖНОСТЬ, Отчёт, прочитать_агрегат, процент  # noqa: E402
-from review_agent.report.render import в_docx, в_markdown  # noqa: E402
+from review_agent.report.export import ФОРМАТЫ, содержимое  # noqa: E402
 
 st.set_page_config(page_title="Анализ отзывов", page_icon="🧵", layout="wide")
 ПРИМЕР = поддержка.КОРЕНЬ / "data" / "synthetic_reviews.csv"
@@ -61,8 +62,11 @@ def прочитать_отзывы(путь: Path, товар: str):
     except ЗагрузкаОшибка as ошибка:
         st.error(f"Не удалось прочитать файл: {ошибка}")
         return None
+    finally:
+        поддержка.удалить_временный(путь)
     st.caption(f"Прочитано отзывов: {len(отзывы)}. Колонки определены автоматически; "
-               "имена покупателей и другие лишние колонки не читаются.")
+               "имена покупателей и другие лишние колонки не читаются. "
+               "Телефоны, почта, ссылки и номера в текстах скрываются до отправки в модель.")
     return отзывы
 
 
@@ -150,13 +154,33 @@ def раздел_журнала(о: Отчёт, итог: ИтогАнализа
     п = итог.preprocess
     st.write(f"Загружено отзывов: {п['loaded']}, пустых: {п['empty_removed']}, дубликатов: "
              f"{п['duplicates_removed']}, в анализе: {п['kept']}, подозрительных: {п['suspicious']}, "
-             f"предложений: {п['sentences']}.")
+             f"скрыто контактов: {п['contacts_hidden']}, предложений: {п['sentences']}.")
     for шаг, ошибка in итог.errors:
         st.caption(f"Ошибка [{шаг}]: {ошибка}")
     st.markdown("**Справочник характеристик**")
     st.dataframe(pd.DataFrame({"Характеристика": [а.name for а in итог.taxonomy.attributes],
                                "Признаки": [", ".join(а.features) for а in итог.taxonomy.attributes]}),
                  hide_index=True, width="stretch")
+    раздел_подозрительных(итог)
+
+
+def раздел_подозрительных(итог: ИтогАнализа) -> None:
+    st.markdown("**Подозрительные отзывы**")
+    проверка = итог.suspicious
+    if проверка is None:
+        st.caption("Проверка по базе примеров не запускалась (переключатель в настройках).")
+        return
+    с = проверка.stats
+    st.caption("Это признаки, требующие проверки человеком, а не доказательство накрутки. Отзывы не удаляются "
+               f"из анализа. Проверено моделью: {с['checked']} из {с['reviews']}, не проверено: {с['unchecked']}.")
+    if с["embedding_error"]:
+        st.warning(f"Проверка по базе не выполнена: {с['embedding_error']}")
+    if not проверка.suspicious:
+        st.write("Отмеченных отзывов нет.")
+    тексты = {о.id: " ".join(filter(None, (о.pros, о.cons, о.text))) for о in итог.reviews}
+    for п in проверка.suspicious:
+        st.markdown(f"Отзыв {п.review_id} · источник: {', '.join(п.sources)}")
+        st.text("\n".join([тексты.get(п.review_id, ""), *(f"— {причина}" for причина in п.reasons)]))
 
 
 def показать(о: Отчёт, итог: ИтогАнализа | None = None, папка: Path | None = None) -> None:
@@ -182,13 +206,12 @@ def показать(о: Отчёт, итог: ИтогАнализа | None = N
     else:
         разделы.get(выбор or "Рекомендации", раздел_рекомендаций)(о)
 
-    with tempfile.TemporaryDirectory() as временная:
-        docx = в_docx(о, Path(временная) / "report.docx").read_bytes()
-    левая, правая = st.columns(2)
-    левая.download_button("Скачать отчёт (DOCX)", docx, file_name="report.docx",
-                          mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    правая.download_button("Скачать отчёт (Markdown)", в_markdown(о), file_name="report.md",
-                           mime="text/markdown")
+    st.markdown("**Скачать отчёт**")
+    for колонка, (вид, (название, mime)) in zip(st.columns(len(ФОРМАТЫ)), ФОРМАТЫ.items()):
+        # файл собирается только по нажатию: перерисовки интерфейса не тратят на это время,
+        # а кнопка всегда отдаёт отчёт, показанный сейчас
+        колонка.download_button(название, partial(содержимое, о, вид), file_name=f"report.{вид}",
+                                mime=mime, on_click="ignore", key=f"скачать_{вид}", width="stretch")
 
 
 # ---------- режимы ----------
@@ -198,24 +221,32 @@ def новый_анализ() -> None:
         st.subheader("Настройки анализа")
         категория = st.text_input("Категория товара", value="женская одежда")
         справочники = sorted((поддержка.КОРЕНЬ / "data").glob("taxonomy*.json"))
-        вариант = st.selectbox("Справочник характеристик", ["Составит модель", *[п.name for п in справочники]],
+        вариант = st.selectbox("Справочник характеристик", ["Составит модель", критерии.ВАРИАНТ, *[п.name for п in справочники]],
                                help="Готовый справочник экономит запрос к модели и делает прогоны сравнимыми.")
         с_критиком = st.checkbox("Проверять рекомендации критиком", value=True)
         эмбеддер = st.radio("Эмбеддинги для группировки жалоб", ["local", "gigachat"],
                             format_func={"local": "на компьютере (бесплатно)", "gigachat": "GigaChat (платно)"}.get)
         порог = st.slider("Порог кластеризации", 0.10, 0.60, 0.35, 0.05,
                           help="Меньше — проблемы мельче и их больше.")
+        с_подозрительными = st.toggle("Искать подозрительные отзывы", value=False,
+                                      help="Проверка по базе примеров: дополнительные запросы к модели тратят токены.")
     if not поддержка.ключ_задан():
         st.info("Для нового анализа задайте ключ GigaChat в терминале перед запуском интерфейса: "
                 "`read -s \"GIGACHAT_CREDENTIALS?Ключ: \"; export GIGACHAT_CREDENTIALS` и "
                 "`export GIGACHAT_CA_BUNDLE=путь/к/сертификату`. Без ключа можно открыть сохранённые результаты.")
+    по_критериям = вариант == критерии.ВАРИАНТ
     if выбор is None:
+        if по_критериям:           # сохранённую таблицу можно смотреть и править без отзывов
+            критерии.раздел_критериев(None, категория)
         return
     путь, товар = выбор
     отзывы = прочитать_отзывы(путь, товар)
-    if not отзывы or not st.button("Запустить анализ", type="primary"):
+    справочник = критерии.раздел_критериев(отзывы, категория) if по_критериям else None
+    if not отзывы or not st.button("Запустить анализ", type="primary",
+                                   disabled=по_критериям and справочник is None):
         return
-    справочник = None if вариант == "Составит модель" else Справочник.загрузить(поддержка.КОРЕНЬ / "data" / вариант)
+    if not по_критериям and вариант != "Составит модель":
+        справочник = Справочник.загрузить(поддержка.КОРЕНЬ / "data" / вариант)
     try:
         клиент = поддержка.создать_клиента()
         кэш = поддержка.КОРЕНЬ / ".cache"
@@ -224,7 +255,8 @@ def новый_анализ() -> None:
         with st.status("Идёт анализ…", expanded=True) as статус:
             итог = запустить_анализ(шлюз, поддержка.создать_эмбеддер(эмбеддер, клиент), отзывы, товар=товар,
                                     категория=категория, справочник=справочник, с_критиком=с_критиком,
-                                    порог_кластеризации=порог, шаг=st.write)
+                                    порог_кластеризации=порог, проверять_подозрительные=с_подозрительными,
+                                    шаг=st.write)
             папка = сохранить(итог, поддержка.папка_нового_прогона(товар))
             статус.update(label="Анализ завершён", state="complete", expanded=False)
     except (LLMGatewayError, RuntimeError, ValueError) as ошибка:

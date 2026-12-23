@@ -21,10 +21,11 @@ from review_agent.pipeline.grounding import Отказ, проверить_оп�
 from review_agent.pipeline.issues import Проблема, выделить_проблемы
 from review_agent.pipeline.prioritize import Приоритетная, расставить
 from review_agent.pipeline.strengths import найти_сильные_стороны, рекомендации_по_сильным_сторонам
+from review_agent.pipeline.suspicious import РезультатПодозрительных, проверить_отзывы
 from review_agent.pipeline.taxonomy import Справочник, построить_справочник
 from review_agent.preprocess.cleaner import предобработать
 from review_agent.report.build import Отчёт, Характеристика, собрать
-from review_agent.report.render import в_docx, в_markdown
+from review_agent.report.export import ФОРМАТЫ, сохранить_в_формате
 
 
 @dataclass
@@ -43,6 +44,7 @@ class ИтогАнализа:
     stats: dict = field(default_factory=dict)       # по шагам и по вызовам модели
     errors: list[tuple[str, str]] = field(default_factory=list)
     strengths: РезультатРекомендаций | None = None  # советы для карточки по сильным сторонам (шаг 8)
+    suspicious: РезультатПодозрительных | None = None  # None: проверка по базе выключена
 
 
 def характеристики(статистика: list[СтатАспекта], товар: str) -> list[Характеристика]:
@@ -79,11 +81,12 @@ def словари_для_отчёта(итог: РезультатРекоме�
 def запустить_анализ(шлюз: LLMGateway, эмбеддер: Embedder, отзывы: list[Отзыв], *, товар: str,
                      категория: str, справочник: Справочник | None = None, с_критиком: bool = True,
                      порог_кластеризации: float = 0.35, мин_размер_проблемы: int = 3,
-                     сильных_сторон: int = 3,
+                     сильных_сторон: int = 3, проверять_подозрительные: bool = False,
                      шаг: Callable[[str], None] | None = None) -> ИтогАнализа:
     """Все шаги подряд. шаг(текст) сообщает интерфейсу, что сейчас выполняется.
 
     сильных_сторон — сколько сильных сторон взять для советов по карточке (0 — не брать).
+    проверять_подозрительные — проверка отзывов своего товара по базе признаков (тратит токены).
     """
     сообщить = шаг or (lambda текст: None)
 
@@ -137,6 +140,18 @@ def запустить_анализ(шлюз: LLMGateway, эмбеддер: Embe
                     проблемы=[asdict(п) for п in проблемы.problems],
                     приоритеты=словарь_приор, рекомендации=словарь_рек)
 
+    подозрительные = None
+    if проверять_подозрительные:
+        сообщить("Проверка подозрительных отзывов по базе примеров (эмбеддинги и модель)")
+        подозрительные = проверить_отзывы(шлюз, эмбеддер, свои, категория=категория,
+                                          копии=предобработка.suspicious_ids)
+        с = подозрительные.stats
+        if с["flagged_rag"] or с["unchecked"]:
+            отчёт.warnings.append(
+                f"Проверка по базе примеров: отзывов с признаками, требующими проверки человеком, — "
+                f"{с['flagged_rag']}, не проверено — {с['unchecked']}. Это не доказательство накрутки; "
+                "все отзывы учтены в анализе.")
+
     return ИтогАнализа(
         product=товар, taxonomy=справочник, reviews=предобработка.reviews,
         preprocess=предобработка.stats, mentions=извлечение.mentions, aggregate=статистика,
@@ -144,8 +159,8 @@ def запустить_анализ(шлюз: LLMGateway, эмбеддер: Embe
         ungrounded=отказы, report=отчёт,
         stats={"extract": извлечение.stats, "issues": проблемы.stats,
                "recommend": рекомендации.stats, "strengths": сильные.stats if сильные else {},
-               "llm": шлюз.stats()},
-        errors=шлюз.ошибки(), strengths=сильные)
+               "suspicious": подозрительные.stats if подозрительные else {}, "llm": шлюз.stats()},
+        errors=шлюз.ошибки(), strengths=сильные, suspicious=подозрительные)
 
 
 def сохранить(итог: ИтогАнализа, папка: str | Path) -> Path:
@@ -163,8 +178,14 @@ def сохранить(итог: ИтогАнализа, папка: str | Path)
         итог.strengths)
     for имя, данные in (("recommendations.json", рекомендации), ("prioritized.json", приоритеты)):
         (папка / имя).write_text(json.dumps(данные, ensure_ascii=False, indent=1), encoding="utf-8")
-    (папка / "report.md").write_text(в_markdown(итог.report), encoding="utf-8")
-    в_docx(итог.report, папка / "report.docx")
+    if итог.suspicious is not None:
+        (папка / "suspicious.json").write_text(
+            json.dumps(итог.suspicious.в_словарь(), ensure_ascii=False, indent=1), encoding="utf-8")
+    for вид in ФОРМАТЫ:
+        try:
+            сохранить_в_формате(итог.report, папка / f"report.{вид}")
+        except Exception as ошибка:     # сбой одного формата не должен терять оплаченный прогон
+            итог.errors.append(("export", f"{вид}: {type(ошибка).__name__}: {ошибка}"[:200]))
     return папка
 
 
