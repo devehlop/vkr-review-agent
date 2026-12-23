@@ -30,6 +30,16 @@ class ScriptedLLMClient:
         return LLMResponse(text=json.dumps(self._ответ(промпт), ensure_ascii=False), model="scripted")
 
     def _ответ(self, п: str) -> dict:
+        if "БАЗА ПРИЗНАКОВ" in п:          # первым: в тексте отзывов могут быть слова из других промптов
+            self.шаги.append("suspicious")
+            блок = п.split("<<<НАЧАЛО>>>\n", 1)[1].split("\n<<<КОНЕЦ>>>", 1)[0]
+            элементы = []
+            for о in map(json.loads, блок.splitlines()):
+                оплачен = "за баллы" in о["text"]
+                элементы.append({"n": о["n"], "suspicious": оплачен, "confidence": 0.8,
+                                 "signs": ["s03"] if оплачен else [],
+                                 "explanation": "Оценка за баллы" if оплачен else ""})
+            return {"items": элементы}
         if "двухуровневый справочник" in п:
             self.шаги.append("taxonomy")
             return {"attributes": [{"name": и, "features": ["признак"]} for и in
