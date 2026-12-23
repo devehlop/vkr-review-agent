@@ -1,0 +1,8 @@
+' Общий стиль всех диаграмм: чёрно-белый, пригоден для печати
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "DejaVu Sans"
+skinparam defaultFontSize 13
+skinparam backgroundColor white
+skinparam roundcorner 8
+skinparam dpi 180
