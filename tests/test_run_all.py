@@ -67,7 +67,7 @@ def test_сохранение_и_повторное_открытие(tmp_path):
     папка = сохранить(итог, tmp_path / "прогон")
     имена = {п.name for п in папка.iterdir()}
     assert {"taxonomy.json", "mentions.json", "aggregate.csv", "issues.json", "recommendations.json",
-            "prioritized.json", "report.md", "report.docx"} <= имена
+            "prioritized.json", "report.md", "report.docx", "report.pdf", "report.xlsx", "report.html"} <= имена
     assert "Жалобы: фурнитура" in "\n".join(п.text for п in Document(папка / "report.docx").paragraphs)
     сохранённые = json.loads((папка / "recommendations.json").read_text(encoding="utf-8"))
     assert сохранённые["strengths"]["accepted"][0]["recommendation"]["kind"] == "strength"
