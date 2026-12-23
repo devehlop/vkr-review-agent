@@ -30,3 +30,13 @@ def test_ключ_задан(monkeypatch):
     assert not п.ключ_задан()
     monkeypatch.setenv("GIGACHAT_CREDENTIALS", "x")
     assert п.ключ_задан() and os.environ["GIGACHAT_CREDENTIALS"] == "x"
+
+
+def test_временная_копия_удаляется_а_чужой_файл_нет(tmp_path):
+    путь = п.сохранить_загруженный(b"id", "a.csv")
+    п.удалить_временный(путь)
+    assert not путь.exists() and not путь.parent.exists()
+    свой = tmp_path / "b.csv"
+    свой.write_bytes(b"id")
+    п.удалить_временный(свой)
+    assert свой.exists()
