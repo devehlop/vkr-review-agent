@@ -24,7 +24,7 @@ from review_agent.pipeline.strengths import найти_сильные_сторо
 from review_agent.pipeline.taxonomy import Справочник, построить_справочник
 from review_agent.preprocess.cleaner import предобработать
 from review_agent.report.build import Отчёт, Характеристика, собрать
-from review_agent.report.render import в_docx, в_markdown
+from review_agent.report.export import ФОРМАТЫ, сохранить_в_формате
 
 
 @dataclass
@@ -163,8 +163,8 @@ def сохранить(итог: ИтогАнализа, папка: str | Path)
         итог.strengths)
     for имя, данные in (("recommendations.json", рекомендации), ("prioritized.json", приоритеты)):
         (папка / имя).write_text(json.dumps(данные, ensure_ascii=False, indent=1), encoding="utf-8")
-    (папка / "report.md").write_text(в_markdown(итог.report), encoding="utf-8")
-    в_docx(итог.report, папка / "report.docx")
+    for вид in ФОРМАТЫ:
+        сохранить_в_формате(итог.report, папка / f"report.{вид}")
     return папка
 
 

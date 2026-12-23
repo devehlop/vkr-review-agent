@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -26,7 +26,7 @@ from review_agent.llm.gateway import LLMGateway, LLMGatewayError  # noqa: E402
 from review_agent.pipeline.run_all import ИтогАнализа, запустить_анализ, открыть_сохранённое, сохранить  # noqa: E402
 from review_agent.pipeline.taxonomy import Справочник  # noqa: E402
 from review_agent.report.build import СЛОЖНОСТЬ, Отчёт, прочитать_агрегат, процент  # noqa: E402
-from review_agent.report.render import в_docx, в_markdown  # noqa: E402
+from review_agent.report.export import ФОРМАТЫ, содержимое  # noqa: E402
 
 st.set_page_config(page_title="Анализ отзывов", page_icon="🧵", layout="wide")
 ПРИМЕР = поддержка.КОРЕНЬ / "data" / "synthetic_reviews.csv"
@@ -185,13 +185,12 @@ def показать(о: Отчёт, итог: ИтогАнализа | None = N
     else:
         разделы.get(выбор or "Рекомендации", раздел_рекомендаций)(о)
 
-    with tempfile.TemporaryDirectory() as временная:
-        docx = в_docx(о, Path(временная) / "report.docx").read_bytes()
-    левая, правая = st.columns(2)
-    левая.download_button("Скачать отчёт (DOCX)", docx, file_name="report.docx",
-                          mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    правая.download_button("Скачать отчёт (Markdown)", в_markdown(о), file_name="report.md",
-                           mime="text/markdown")
+    st.markdown("**Скачать отчёт**")
+    for колонка, (вид, (название, mime)) in zip(st.columns(len(ФОРМАТЫ)), ФОРМАТЫ.items()):
+        # файл собирается только по нажатию: перерисовки интерфейса не тратят на это время,
+        # а кнопка всегда отдаёт отчёт, показанный сейчас
+        колонка.download_button(название, partial(содержимое, о, вид), file_name=f"report.{вид}",
+                                mime=mime, on_click="ignore", key=f"скачать_{вид}", width="stretch")
 
 
 # ---------- режимы ----------
