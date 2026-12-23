@@ -40,6 +40,17 @@ def сохранить_загруженный(данные: bytes, имя: str) 
     return путь
 
 
+def удалить_временный(путь: Path) -> None:
+    """Удаляет копию загруженного файла после чтения: в ней могут быть контакты покупателей.
+
+    Файлы не из временной папки интерфейса (например, пример из data/) не трогает.
+    """
+    папка = путь.parent
+    if папка.name.startswith("review_agent_") and папка.parent == Path(tempfile.gettempdir()):
+        путь.unlink(missing_ok=True)
+        папка.rmdir()
+
+
 def папка_нового_прогона(товар: str, сейчас: datetime | None = None) -> Path:
     метка = (сейчас or datetime.now()).strftime("%Y-%m-%d_%H-%M")
     безопасное = re.sub(r"[^\w-]+", "_", товар, flags=re.UNICODE).strip("_")[:40] or "товар"
