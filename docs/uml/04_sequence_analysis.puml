@@ -1,0 +1,68 @@
+@startuml 04_sequence_analysis
+!include style.iuml
+skinparam sequenceMessageAlign center
+actor "Продавец" as S
+participant "Веб-интерфейс\n(Streamlit)" as UI
+participant "Конвейер\nrun_all" as P
+participant "Эмбеддинги" as E
+participant "LLM-шлюз" as G
+database "Кэш и журнал\n(SQLite)" as D
+participant "GigaChat API" as M
+S -> UI : файл, товар, категория
+S -> UI : «Запустить анализ»
+UI -> P : запустить_анализ()
+activate P
+P -> P : предобработка
+opt справочник не выбран
+  P -> G : составить справочник
+  ref over G, D, M : Обращение к модели
+  G --> P : справочник
+end
+loop пакеты по 15 предложений
+  P -> G : complete("extract")
+  activate G
+  group Обращение к модели
+    G -> D : есть ответ в кэше?
+    alt есть
+      D --> G : сохранённый ответ
+    else нет
+      loop до 3 попыток, пока ответ не подходит под схему
+        G -> M : запрос (HTTPS, JSON)
+        M --> G : ответ
+        G -> G : проверить по JSON-схеме
+        G -> D : записать вызов в журнал
+      end
+      G -> D : сохранить верный ответ в кэш
+    end
+  end
+  G --> P : упоминания
+  deactivate G
+end
+P -> P : агрегация
+P -> E : векторы негативных фраз
+E --> P : векторы
+P -> P : кластеризация
+loop каждая группа жалоб
+  P -> G : назвать проблему
+  G --> P : название
+end
+loop каждая проблема и сильная сторона
+  P -> G : генератор: рекомендация
+  G --> P : черновик
+  loop пока не принята, не более 2 доработок
+    P -> G : критик: оценить
+    G --> P : оценки и замечания
+    opt есть оценка ниже 4 и доработок меньше 2
+      P -> G : генератор: исправить
+      G --> P : новая версия
+    end
+  end
+end
+P -> P : проверка опоры, приоритеты, отчёт
+P --> UI : ИтогАнализа
+deactivate P
+UI -> UI : сохранить файлы в runs/
+UI --> S : отчёт
+S -> UI : «Скачать отчёт»
+UI --> S : DOCX или Markdown
+@enduml
