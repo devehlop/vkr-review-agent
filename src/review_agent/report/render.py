@@ -1,13 +1,23 @@
 """Шаг 12: вывод отчёта в Markdown и DOCX (FR-18, FR-20).
 
-Оба формата строятся из одной структуры Отчёт, поэтому совпадают по содержанию.
-DOCX открывается в Word и LibreOffice, оттуда же сохраняется в PDF.
+Все форматы строятся из одной структуры Отчёт, поэтому совпадают по содержанию.
+Тексты строк у них общие (см. начало модуля). PDF и HTML (export.py) берут разделы
+из одного списка блоков: блоки().
 """
 from __future__ import annotations
 
 from pathlib import Path
 
-from review_agent.report.build import СЛОЖНОСТЬ, Отчёт, процент
+from review_agent.report.build import (СЛОЖНОСТЬ, Отчёт, ПунктПроблемы, ПунктРекомендации, СильнаяСторона,
+                                       Характеристика, процент)
+
+НЕТ_РЕКОМЕНДАЦИЙ = "Рекомендаций, прошедших проверку, нет."
+НЕТ_ПРОБЛЕМ = "Повторяющихся проблем не найдено."
+НЕТ_СИЛЬНЫХ = "Не выявлены."
+ПРО_ОТКЛОНЁННЫЕ = ("Эти рекомендации не вошли в отчёт. "
+                   "Список нужен, чтобы видеть, что система отбросила и почему.")
+ПОДВАЛ = "Отчёт собран автоматически по отзывам покупателей. Решение о действиях принимает продавец."
+КОРОТКАЯ_ШАПКА = ["Характеристика", "Упом.", "Охват", "Позит.", "Негат.", "Доля негатива", "Ср. оценка"]
 
 
 def _краткая_сводка(о: Отчёт) -> list[str]:
@@ -27,6 +37,75 @@ def _доля(доля: float | None) -> str:
     return "нет данных" if доля is None else процент(доля)
 
 
+def _поля_рекомендации(р: ПунктРекомендации) -> list[tuple[str, str]]:
+    """Пары (подпись, значение); пустые значения пропускаются."""
+    return [(подпись, значение) for подпись, значение in (
+        ("Проблема", f"{р.problem} ({р.attribute}), {процент(р.coverage)} отзывов"),
+        ("Тип", f"{р.type}. Сложность: {СЛОЖНОСТЬ.get(р.effort, р.effort)}. "
+                f"Приоритет: {р.priority:.4f} (доля негатива {_доля(р.negative_share)})"),
+        ("Обоснование", р.rationale),
+        ("Ожидаемый эффект", р.expected_effect)) if значение]
+
+
+def _строка_проблемы(п: ПунктПроблемы) -> str:
+    без = "" if п.has_recommendation else " Рекомендация не получена или не прошла проверку."
+    return f"{п.attribute}: {п.reviews} отзывов ({процент(п.coverage)}).{без}"
+
+
+def _строка_сильной(ст: СильнаяСторона) -> str:
+    return f"{процент(ст.coverage)} отзывов, {процент(ст.positive_share)} упоминаний положительные"
+
+
+def _ячейки(х: Характеристика) -> list[str]:
+    return [х.attribute, str(х.mentions), процент(х.coverage), str(х.positive), str(х.negative),
+            процент(х.negative_share), "" if х.mean_rating is None else f"{х.mean_rating:.2f}"]
+
+
+def по_упоминаниям(о: Отчёт) -> list[Характеристика]:
+    return sorted(о.characteristics, key=lambda х: -х.mentions)
+
+
+def блоки(о: Отчёт) -> list[tuple]:
+    """Отчёт в виде последовательности блоков (вид, данные...) для PDF и HTML.
+
+    Виды: title, date, warning, h1, h2, p, fields (пары «подпись — значение»), quotes,
+    item (пункт списка: жирное начало и остальной текст), table (шапка и строки), footer.
+    """
+    б: list[tuple] = [("title", f"Отчёт по отзывам: {о.product}"), ("date", f"Дата: {о.created:%d.%m.%Y}")]
+    б += [("warning", п) for п in о.warnings]
+    б += [("h1", "Кратко")] + [("item", "", x) for x in _краткая_сводка(о)]
+
+    б.append(("h1", "Рекомендации по приоритету"))
+    if not о.recommendations:
+        б.append(("p", НЕТ_РЕКОМЕНДАЦИЙ))
+    for i, р in enumerate(о.recommendations, 1):
+        б += [("h2", f"{i}. {р.action}"), ("fields", _поля_рекомендации(р)), ("quotes", р.quotes)]
+
+    б.append(("h1", "Проблемы"))
+    if not о.problems:
+        б.append(("p", НЕТ_ПРОБЛЕМ))
+    for i, п in enumerate(о.problems, 1):
+        б += [("h2", f"{i}. {п.title}"), ("p", _строка_проблемы(п)), ("quotes", п.quotes)]
+
+    б.append(("h1", "Сильные стороны"))
+    if not о.strengths:
+        б.append(("p", НЕТ_СИЛЬНЫХ))
+    for ст in о.strengths:
+        б.append(("item", ст.attribute, f": {_строка_сильной(ст)}"))
+        if ст.card_tip:
+            б += [("p", f"Для карточки товара: {ст.card_tip}"), ("quotes", ст.quotes)]
+
+    if о.characteristics:
+        б += [("h1", "Характеристики"), ("table", КОРОТКАЯ_ШАПКА, [_ячейки(х) for х in по_упоминаниям(о)])]
+
+    if о.rejected:
+        б += [("h1", "Приложение: отклонённые рекомендации"), ("p", ПРО_ОТКЛОНЁННЫЕ)]
+        б += [("item", "", f"[{п}] {д} — {причина}") for п, д, причина in о.rejected]
+
+    б.append(("footer", ПОДВАЛ))
+    return б
+
+
 def в_markdown(о: Отчёт) -> str:
     с = [f"# Отчёт по отзывам: {о.product}", "", f"Дата: {о.created:%d.%m.%Y}", ""]
     с += [f"> {п}" for п in о.warnings] + ([""] if о.warnings else [])
@@ -34,33 +113,24 @@ def в_markdown(о: Отчёт) -> str:
 
     с += ["## Рекомендации по приоритету", ""]
     if not о.recommendations:
-        с += ["Рекомендаций, прошедших проверку, нет.", ""]
+        с += [НЕТ_РЕКОМЕНДАЦИЙ, ""]
     for i, р in enumerate(о.recommendations, 1):
-        с += [f"### {i}. {р.action}", "",
-              f"- Проблема: {р.problem} ({р.attribute}), {процент(р.coverage)} отзывов",
-              f"- Тип: {р.type}. Сложность: {СЛОЖНОСТЬ.get(р.effort, р.effort)}. "
-              f"Приоритет: {р.priority:.4f} (доля негатива {_доля(р.negative_share)})"]
-        if р.rationale:
-            с.append(f"- Обоснование: {р.rationale}")
-        if р.expected_effect:
-            с.append(f"- Ожидаемый эффект: {р.expected_effect}")
+        с += [f"### {i}. {р.action}", ""]
+        с += [f"- {подпись}: {значение}" for подпись, значение in _поля_рекомендации(р)]
         с += ["- Из отзывов:"] + [f"  - «{ц}»" for ц in р.quotes] + [""]
 
     с += ["## Проблемы", ""]
     if not о.problems:
-        с += ["Повторяющихся проблем не найдено.", ""]
+        с += [НЕТ_ПРОБЛЕМ, ""]
     for i, п in enumerate(о.problems, 1):
-        без = "" if п.has_recommendation else " Рекомендация не получена или не прошла проверку."
-        с += [f"### {i}. {п.title}", "",
-              f"{п.attribute}: {п.reviews} отзывов ({процент(п.coverage)}).{без}", ""]
+        с += [f"### {i}. {п.title}", "", _строка_проблемы(п), ""]
         с += [f"- «{ц}»" for ц in п.quotes] + [""]
 
     с += ["## Сильные стороны", ""]
     if not о.strengths:
-        с += ["Не выявлены.", ""]
+        с += [НЕТ_СИЛЬНЫХ, ""]
     for ст in о.strengths:
-        с.append(f"- **{ст.attribute}**: {процент(ст.coverage)} отзывов, "
-                 f"{процент(ст.positive_share)} упоминаний положительные")
+        с.append(f"- **{ст.attribute}**: {_строка_сильной(ст)}")
         if ст.card_tip:
             с.append(f"  - Для карточки товара: {ст.card_tip}")
             с += [f"  - «{ц}»" for ц in ст.quotes]
@@ -70,18 +140,14 @@ def в_markdown(о: Отчёт) -> str:
         с += ["## Характеристики", "",
               "| Характеристика | Упоминаний | Охват | Позитив | Негатив | Доля негатива | Средняя оценка |",
               "|---|---|---|---|---|---|---|"]
-        for х in sorted(о.characteristics, key=lambda х: -х.mentions):
-            оценка = "" if х.mean_rating is None else f"{х.mean_rating:.2f}"
-            с.append(f"| {х.attribute} | {х.mentions} | {процент(х.coverage)} | {х.positive} | "
-                     f"{х.negative} | {процент(х.negative_share)} | {оценка} |")
+        с += [f"| {' | '.join(_ячейки(х))} |" for х in по_упоминаниям(о)]
         с.append("")
 
     if о.rejected:
-        с += ["## Приложение: отклонённые рекомендации", "",
-              "Эти рекомендации не вошли в отчёт. Список нужен, чтобы видеть, что система отбросила и почему.", ""]
+        с += ["## Приложение: отклонённые рекомендации", "", ПРО_ОТКЛОНЁННЫЕ, ""]
         с += [f"- [{п}] {д} — {причина}" for п, д, причина in о.rejected] + [""]
 
-    с += ["---", "Отчёт собран автоматически по отзывам покупателей. Решение о действиях принимает продавец."]
+    с += ["---", ПОДВАЛ]
     return "\n".join(с).rstrip() + "\n"
 
 
@@ -110,18 +176,13 @@ def в_docx(о: Отчёт, путь: str | Path) -> Path:
 
     д.add_heading("Рекомендации по приоритету", level=1)
     if not о.recommendations:
-        д.add_paragraph("Рекомендаций, прошедших проверку, нет.")
+        д.add_paragraph(НЕТ_РЕКОМЕНДАЦИЙ)
     for i, р in enumerate(о.recommendations, 1):
         д.add_heading(f"{i}. {р.action}", level=2)
-        поля = [(подпись, значение) for подпись, значение in (
-            ("Проблема: ", f"{р.problem} ({р.attribute}), {процент(р.coverage)} отзывов"),
-            ("Тип: ", f"{р.type}. Сложность: {СЛОЖНОСТЬ.get(р.effort, р.effort)}. "
-                      f"Приоритет: {р.priority:.4f} (доля негатива {_доля(р.negative_share)})"),
-            ("Обоснование: ", р.rationale),
-            ("Ожидаемый эффект: ", р.expected_effect)) if значение]
+        поля = _поля_рекомендации(р)
         абзац = д.add_paragraph()
         for номер, (подпись, значение) in enumerate(поля):
-            абзац.add_run(подпись).bold = True
+            абзац.add_run(f"{подпись}: ").bold = True
             абзац.add_run(значение)
             if номер < len(поля) - 1:
                 абзац.add_run().add_break()
@@ -130,37 +191,34 @@ def в_docx(о: Отчёт, путь: str | Path) -> Path:
 
     д.add_heading("Проблемы", level=1)
     if not о.problems:
-        д.add_paragraph("Повторяющихся проблем не найдено.")
+        д.add_paragraph(НЕТ_ПРОБЛЕМ)
     for i, п in enumerate(о.problems, 1):
         д.add_heading(f"{i}. {п.title}", level=2)
-        без = "" if п.has_recommendation else " Рекомендация не получена или не прошла проверку."
-        д.add_paragraph(f"{п.attribute}: {п.reviews} отзывов ({процент(п.coverage)}).{без}")
+        д.add_paragraph(_строка_проблемы(п))
         for ц in п.quotes:
             д.add_paragraph(f"«{ц}»", style="List Bullet").runs[0].italic = True
 
     д.add_heading("Сильные стороны", level=1)
     if not о.strengths:
-        д.add_paragraph("Не выявлены.")
+        д.add_paragraph(НЕТ_СИЛЬНЫХ)
     for ст in о.strengths:
         абзац = д.add_paragraph(style="List Bullet")
         абзац.add_run(ст.attribute).bold = True
-        абзац.add_run(f": {процент(ст.coverage)} отзывов, {процент(ст.positive_share)} упоминаний положительные")
+        абзац.add_run(f": {_строка_сильной(ст)}")
         if ст.card_tip:
             д.add_paragraph(f"Для карточки товара: {ст.card_tip}")
 
     if о.characteristics:
         д.add_heading("Характеристики", level=1)
-        шапка = ["Характеристика", "Упом.", "Охват", "Позит.", "Негат.", "Доля негатива", "Ср. оценка"]
+        шапка = КОРОТКАЯ_ШАПКА
         таблица = д.add_table(rows=1, cols=len(шапка))
         таблица.style = "Table Grid"
         for ячейка, текст in zip(таблица.rows[0].cells, шапка):
             ячейка.text = текст
             ячейка.paragraphs[0].runs[0].bold = True
-        for х in sorted(о.characteristics, key=lambda х: -х.mentions):
+        for х in по_упоминаниям(о):
             строка = таблица.add_row().cells
-            for ячейка, текст in zip(строка, [х.attribute, str(х.mentions), процент(х.coverage), str(х.positive),
-                                              str(х.negative), процент(х.negative_share),
-                                              "" if х.mean_rating is None else f"{х.mean_rating:.2f}"]):
+            for ячейка, текст in zip(строка, _ячейки(х)):
                 ячейка.text = текст
         # первая колонка шире: в ней названия характеристик, в остальных короткие числа
         таблица.autofit = False
@@ -174,8 +232,7 @@ def в_docx(о: Отчёт, путь: str | Path) -> Path:
         for п, действие, причина in о.rejected:
             д.add_paragraph(f"[{п}] {действие} — {причина}", style="List Bullet")
 
-    д.add_paragraph().add_run("Отчёт собран автоматически по отзывам покупателей. "
-                              "Решение о действиях принимает продавец.").italic = True
+    д.add_paragraph().add_run(ПОДВАЛ).italic = True
     путь = Path(путь)
     путь.parent.mkdir(parents=True, exist_ok=True)
     д.save(путь)

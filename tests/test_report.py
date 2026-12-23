@@ -127,7 +127,7 @@ def test_скрипт_отчёта(tmp_path, capsys):
     assert код == 0
     md = (tmp_path / "r.md").read_text(encoding="utf-8")
     assert "| Размер | 10 |" in md and "Конкурент" not in md       # в таблице только свой товар
-    assert (tmp_path / "r.docx").is_file()
+    assert all((tmp_path / f"r.{вид}").is_file() for вид in ("docx", "pdf", "xlsx", "html"))
     вывод = capsys.readouterr().out
     assert "Рекомендаций: 1" in вывод and "Отзывов всего 2" in вывод
     assert скрипт.main([str(tmp_path / "нет.csv"), "--product", "Куртка"]) == 2
