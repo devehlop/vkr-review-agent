@@ -142,3 +142,10 @@ def test_режим_без_критика_принимает_все_чернов
                                      с_критиком=False)
     assert len(итог.accepted) == 2 and len(клиент.calls) == 1
     assert итог.stats["critic"] is False
+
+
+def test_черновики_без_настоящих_цитат_считаются():
+    g, _ = шлюз(ответ_генератора(рек(text="такого в отзывах нет")))
+    итог = рекомендации_по_проблемам(g, [ПРОБЛЕМА], категория="одежда", всего_отзывов=20, количество=1)
+    assert итог.stats["without_quotes"] == 1 and итог.stats["drafts"] == 0
+    assert итог.problems_without_recommendation == ["Маломерит на размер"]

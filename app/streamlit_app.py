@@ -43,7 +43,9 @@ def выбрать_отзывы(ключ: str) -> tuple[Path, str] | None:
         пример = файл is None and ПРИМЕР.is_file() and st.checkbox(
             "Взять пример: 54 выдуманных отзыва на куртку (data/synthetic_reviews.csv)", key=f"{ключ}_example")
     with правая:
-        товар = st.text_input("Название товара", value="Куртка" if пример else "", key=f"{ключ}_product")
+        товар = st.text_input("Название товара", value="Куртка" if пример else "", 
+                              # свой ключ для примера: иначе Streamlit не подставит новое значение
+                              key=f"{ключ}_product" + ("_example" if пример else ""))
     if файл is not None:
         путь = поддержка.сохранить_загруженный(файл.getvalue(), файл.name)
     elif пример:
@@ -77,8 +79,6 @@ def показать_цитаты(цитаты: list[str]) -> None:
 
 
 def раздел_рекомендаций(о: Отчёт) -> None:
-    if not о.recommendations:
-        st.info("Рекомендаций, прошедших проверку, нет.")
     for i, р in enumerate(о.recommendations, 1):
         with st.expander(f"{i}. {р.action}", expanded=i == 1):
             st.markdown(f"**Проблема:** {р.problem} ({р.attribute}), {процент(р.coverage)} отзывов")
@@ -201,6 +201,10 @@ def показать(о: Отчёт, итог: ИтогАнализа | None = N
                "Сильные стороны": раздел_сильных, "Характеристики": раздел_характеристик}
     выбор = st.segmented_control("Раздел", [*разделы, "Журнал"], default="Рекомендации", key="раздел",
                                  label_visibility="collapsed")
+    if not о.recommendations:
+        есть_файл = папка is not None and (папка / "recommendations.json").is_file()
+        st.info(поддержка.почему_нет_рекомендаций(итог.stats["recommend"] if итог else None, есть_файл,
+                                                  len(итог.ungrounded) if итог else 0))
     if выбор == "Журнал":
         раздел_журнала(о, итог)
     else:

@@ -46,7 +46,7 @@ def test_составить_сохранить_и_запустить_анали�
     at = AppTest.from_file(СКРИПТ, default_timeout=60)
     at.run()
     at.checkbox(key="new_example").check().run()
-    at.text_input(key="new_product").set_value("Куртка").run()
+    assert at.text_input(key="new_product_example").value == "Куртка"      # подставлено само
     at.sidebar.selectbox[0].set_value(app_criteria.ВАРИАНТ).run()
     at.text_input(key="вид_товара").set_value("Куртка").run()
     assert кнопка(at, "Запустить анализ").disabled and модель.шаги == []
@@ -73,7 +73,7 @@ def test_сбой_модели_виден_в_интерфейсе(модель, 
     at = AppTest.from_file(СКРИПТ, default_timeout=60)
     at.run()
     at.checkbox(key="new_example").check().run()
-    at.text_input(key="new_product").set_value("Куртка").run()
+    assert at.text_input(key="new_product_example").value == "Куртка"      # подставлено само
     at.sidebar.selectbox[0].set_value(app_criteria.ВАРИАНТ).run()
     at.text_input(key="вид_товара").set_value("куртка").run()
     кнопка(at, "Составить нейросетью").click().run()
