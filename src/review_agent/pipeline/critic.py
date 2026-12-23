@@ -123,7 +123,7 @@ def рекомендации_по_проблемам(шлюз: LLMGateway, пр�
     конкуренты = конкуренты or {}
     итог = РезультатРекомендаций()
     с = {"problems": len(проблемы), "drafts": 0, "accepted": 0, "rejected": 0,
-         "generator_failed": 0, "revisions": 0, "dropped_quotes": 0, "critic": с_критиком}
+         "generator_failed": 0, "without_quotes": 0, "revisions": 0, "dropped_quotes": 0, "critic": с_критиком}
     итог.stats = с
     принятые: list[str] = []          # общий список: критик проверяет повторы между проблемами
     for п in проблемы:
@@ -136,6 +136,7 @@ def рекомендации_по_проблемам(шлюз: LLMGateway, пр�
             итог.problems_without_recommendation.append(п.title)
             continue
         с["drafts"] += len(черновики)
+        с["without_quotes"] += not черновики      # ни в одном черновике нет настоящей цитаты
         с["dropped_quotes"] += sum(р.dropped_quotes for р in черновики)
         принято_по_проблеме = 0
         for рек in черновики:

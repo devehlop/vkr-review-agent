@@ -2,13 +2,19 @@
 name = "review-agent"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["requests", "jsonschema", "openpyxl", "razdel", "numpy", "python-docx"]
+dependencies = ["requests", "jsonschema", "openpyxl", "razdel", "numpy", "python-docx", "reportlab>=4.1"]
 
 [project.optional-dependencies]
 # веб-интерфейс: streamlit run app/streamlit_app.py
-ui = ["streamlit", "pandas"]
+ui = ["streamlit>=1.52", "pandas"]
 # локальные эмбеддинги для шага 6
 local-embeddings = ["sentence-transformers"]
+# тесты: pytest; pypdf нужен для проверки текста в PDF
+dev = ["pytest", "pypdf"]
+
+[tool.setuptools.package-data]
+# шрифты PDF с кириллицей и их лицензия
+"review_agent.report" = ["fonts/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
